@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0c1c11"><link rel="apple-touch-icon" href="icon-192.png"><title>IR Academy</title><style>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0c1c11"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230c1c11'/%3E%3Ctext x='32' y='44' font-size='38' text-anchor='middle' fill='%23c3e58c'%3EIR%3C/text%3E%3C/svg%3E"><link rel="apple-touch-icon" href="icon-192.png"><title>IR Academy</title><style>
 *{box-sizing:border-box;margin:0}
 body{background:#2f4a30;color:#f1fff1;font:14px system-ui,sans-serif}
 #app{max-width:470px;margin:auto;min-height:100vh;padding:calc(12px + env(safe-area-inset-top)) 12px 96px;background:radial-gradient(circle at 80% 0,#4a6b3f55,transparent 45%),#0c1c11}
@@ -137,6 +137,7 @@ grid(5,[['[cup]','All Exams'],['[bank]','School Exams'],['[pin]','Regional Exams
 h2('[bulb] Exam Features')+grid(5,[['[clock]','Time Limit'],['[chart]','Auto Marking'],['[doc]','Detailed Answers'],['[chart]','Performance Analysis'],['[cup]','Your Results']].map(([i,n])=>tile(i,n,soon(n,'Works once exam questions are added.'))))}};
 const esc=t=>t.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const mem={};const load=k=>{try{return JSON.parse(localStorage[k])}catch(e){return mem[k]||[]}};
+const str=k=>{try{return localStorage[k]||''}catch(e){return mem[k]||''}};
 const save=(k,v)=>{mem[k]=v;try{localStorage[k]=JSON.stringify(v)}catch(e){}};
 const top1=t=>head('IR Academy',t,btn('[home]',()=>go('home')));
 const board=(k,title,ph,note)=>top1(title)+`<p><small>${note}</small></p>`+load(k).map((m,i)=>`<div class="card res"><div>${esc(m)}</div>${btn('Delete',()=>{const l=load(k);l.splice(i,1);save(k,l);draw()})}</div>`).join('')+`<div style="margin:10px 0"><input id="msg" aria-label="${ph}" placeholder="${ph}"></div>`+btn('Send',()=>{const v=$('#msg').value.trim();if(v){save(k,[...load(k),v]);draw()}},'go');
