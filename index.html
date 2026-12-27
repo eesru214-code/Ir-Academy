@@ -102,7 +102,7 @@ const byGrade=n=>exam('Grade '+n+' Exam',n<9?['Mathematics','English','General S
 const I={"Mathematics": "[smathematics]", "Physics": "[sphysics]", "Chemistry": "[schemistry]", "Biology": "[sbiology]", "English": "[senglish]", "Afaan Oromo": "[safaanoromo]", "Amharic": "[samharic]", "Social Science": "[ssocialscience]", "History": "[shistory]", "Geography": "[sgeography]", "Economics": "[seconomics]", "Civics": "[scivics]", "ICT": "[sict]", "General Science": "[sgeneralscience]"};
 const S=Object.keys(I),note=soon('Notifications','No notification details yet.');
 const show=()=>{if(dlg.open)dlg.close();draw();scrollTo(0,0)};
-const go=p=>{if(p!==page){hist.push(page);page=p;try{history.pushState(null,'')}catch(e){}show()}};
+const go=p=>{if(p!==page){if(page=='ai'&&typeof aiStopVoice=='function')aiStopVoice();hist.push(page);page=p;try{history.pushState(null,'')}catch(e){}show()}};
 const pop=()=>{page=hist.pop()||'home';show()},back=()=>pop();
 addEventListener('popstate',()=>{if(hist.length)pop()});
 try{grade=+localStorage.grade||7}catch(e){}
@@ -143,7 +143,130 @@ const board=(k,title,ph,note)=>top1(title)+`<p><small>${note}</small></p>`+load(
 V.chat=()=>board('chat','Chat','Write a message...','Messages are saved only on this phone. Sending to other students needs a server.');
 V.community=()=>board('posts','Community','Ask or share something...','Posts are saved only on this phone. A shared community needs a server.');
 V.ach=()=>top1('Achievements')+res('[cup]','Average Score','92%','View',soon('Average Score','92%'))+res('[book]','Completed Lessons','24 / 31','Library',()=>go('lib'))+res('[check]','Practice Exercises','18 / 25','Exams',()=>go('exam'));
-V.ai=()=>top1('AI Tutor')+`<div class="card"><b>[bot] AI Tutor</b><p>The AI tutor is not connected yet. It needs an AI service on a server.</p></div>`+h2('Meanwhile, find lessons')+grid(3,S.map(x=>tile(I[x],x,sub(x))));
+const aiSafe=t=>esc(String(t)).replace(/\[/g,'&#91;');
+let aiChat=[],aiSource=str('aiSrc'),aiPdf='',aiPdfName='',aiDraft='',aiBusy=false,aiLive=false,aiRecognition=null,aiLang=str('aiLang')||'en-US';
+
+function aiStopVoice(){
+  aiLive=false;
+  if(aiRecognition){aiRecognition.onend=null;aiRecognition.abort();aiRecognition=null}
+  if(window.speechSynthesis)speechSynthesis.cancel();
+}
+function aiRedraw(){
+  if(page=='ai'){
+    draw();
+    const end=$('#aiend');
+    if(end)scrollTo(0,document.body.scrollHeight);
+  }
+}
+function aiListen(){
+  const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!Recognition){
+    aiLive=false;
+    return sheet('Voice not supported','Use Chrome, or use the microphone on your keyboard.');
+  }
+  if(aiRecognition)return;
+  aiRecognition=new Recognition();
+  aiRecognition.lang=aiLang;
+  aiRecognition.interimResults=true;
+  let transcript='';
+  const before=aiDraft;
+  aiRecognition.onresult=e=>{
+    transcript=[...e.results].map(r=>r[0].transcript).join(' ');
+    aiDraft=(before+' '+transcript).trim();
+    const input=$('#ain');
+    if(input)input.value=aiDraft;
+  };
+  aiRecognition.onerror=e=>{
+    aiLive=false;
+    if(e.error!='aborted')sheet('Microphone problem',aiSafe(e.error)+'. Check microphone permission and the voice language.');
+  };
+  aiRecognition.onend=()=>{
+    aiRecognition=null;
+    if(aiLive&&transcript&&page=='ai')aiAsk();
+    else{aiLive=false;aiRedraw();}
+  };
+  aiRecognition.start();
+  aiRedraw();
+}
+function aiSpeak(text){
+  const finish=()=>{if(aiLive&&page=='ai')aiListen()};
+  if(!window.speechSynthesis)return finish();
+  const utterance=new SpeechSynthesisUtterance(text);
+  utterance.lang=aiLang;
+  utterance.onend=finish;
+  utterance.onerror=finish;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(utterance);
+}
+const aiFindSource=q=>{
+  const words=q.toLowerCase().split(/\s+/).filter(x=>x.length>2);
+  const matches=aiSource.split(/\n\s*\n|(?<=[.?!])\s+/).map(p=>[words.filter(x=>p.toLowerCase().includes(x)).length,p]).filter(x=>x[0]).sort((a,b)=>b[0]-a[0]).slice(0,3);
+  return matches.length?'AI is not connected. Matching lines from your source:\n\n'+matches.map(x=>x[1]).join('\n\n'):'AI is not connected, and no matching lines were found. Add a text source or connect the AI server.';
+};
+async function aiAsk(){
+  const question=aiDraft.trim();
+  if(!question||aiBusy)return;
+  aiDraft='';
+  aiChat.push({role:'user',content:question});
+  aiBusy=true;
+  aiRedraw();
+
+  let answer='';
+  let success=true;
+  try{
+    const url=str('aiUrl');
+    if(!url)answer=aiFindSource(question);
+    else{
+      const response=await fetch(url,{
+        method:'POST',
+        headers:{'content-type':'application/json','x-code':str('aiCode')},
+        body:JSON.stringify({messages:aiChat.slice(-9),source:aiSource,pdf:aiPdf})
+      });
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error||'AI service error');
+      answer=data.reply||'No answer was returned.';
+    }
+  }catch(error){
+    success=false;
+    aiLive=false;
+    aiChat.pop();
+    aiDraft=question;
+    sheet('No answer',aiSafe(error.message||'Check the internet and the server address.'));
+  }
+  aiBusy=false;
+  if(success)aiChat.push({role:'assistant',content:answer});
+  aiRedraw();
+  if(success&&aiLive)aiSpeak(answer);
+}
+const aiSettings=()=>sheet('AI settings','Server address<br><input id="au" value="'+aiSafe(str('aiUrl')).replace(/"/g,'&quot;')+'" placeholder="https://..."><br>Access code<br><input id="ac" type="password">',[['Save',()=>{
+  const url=$('#au').value.trim();
+  if(url&&!url.startsWith('https://'))return sheet('Not saved','The address must start with https://');
+  save('aiUrl',url);
+  if($('#ac').value)save('aiCode',$('#ac').value);
+}]]);
+const aiSetSource=text=>{
+  aiSource=text.slice(0,60000);
+  save('aiSrc',aiSource);
+};
+const aiSourceOptions=()=>sheet('Source and voice',(aiPdfName?'PDF added: '+aiSafe(aiPdfName)+'<br>':'')+
+`<textarea id="asrc" rows="5" style="width:100%;background:#0006;color:inherit;border-radius:10px;padding:8px" placeholder="Paste your notes here">${aiSafe(aiSource)}</textarea><input id="afile" type="file" accept=".txt,.md,.pdf" aria-label="Add a source file"><br>Voice language <select id="alang" style="color:#000">${[['en-US','English'],['am-ET','Amharic'],['om-ET','Afaan Oromo']].map(([v,n])=>`<option value="${v}"${v==aiLang?' selected':''}>${n}</option>`).join('')}</select>`,
+[['[set] AI connection',aiSettings],['Clear source',()=>{
+  aiSetSource('');
+  aiPdf='';
+  aiPdfName='';
+  aiRedraw();
+}],['New chat',()=>{
+  aiStopVoice();
+  aiChat=[];
+  aiDraft='';
+  aiRedraw();
+}]]);
+V.ai=()=>top1('AI Tutor')+
+`<div class="msgs">${aiChat.length?aiChat.map(m=>`<div class="bub ${m.role}">${aiSafe(m.content)}</div>`).join(''):'<div class="bub assistant">Hello! I am your tutor. Ask a question, or tap + to add a study source.</div>'}${aiBusy?' <div class="bub assistant">Thinking...</div>':''}<div id="aiend"></div></div>`+
+`<div class="chatbar"><div class="row">${btn('+',aiSourceOptions,'rnd')}<input id="ain" aria-label="Message" placeholder="Message" value="${aiSafe(aiDraft).replace(/"/g,'&quot;')}">${btn('Mic',()=>{aiLive=false;aiListen()},'rnd')}${btn(aiLive?'Stop':'Speak',()=>{
+  if(aiLive){aiStopVoice();draw();}
+  else{aiLive=true;aiListen();}
+},'rnd'+(aiLive?' on':''))}${btn('Send',aiAsk,'rnd go')}</div></div>`;
 V.more=()=>top1('More')+[['[cup]','My Results',()=>go('results')],['[clock]','Study Timer',()=>go('timer')],['[cal]','Study Plan',()=>go('plan')],['[user]','Profile',soon('Esrael Abdalla','Grade 8, Mana Barumsaa Model School')],['[cup]','Achievements',()=>go('ach')],['[bot]','AI Tutor',()=>go('ai')],['[bell]','Notifications',note],['[folder]','Clear chat and posts',()=>sheet('Clear chat and posts?','This cannot be undone.',[['Yes, delete',()=>{save('chat',[]);save('posts',[])}]])]].map(([i,t,f])=>res(i,t,'','Open',f)).join('');
 V.quiz=()=>{if(!Q.q)return V.exam();const n=Q.q.filter((x,i)=>Q.a[i]===x[2]).length;return head(Q.t,Q.s,btn('[home]',()=>go('home')))+
 (Q.done?`<section class="hero"><h3>Score: ${n} / ${Q.q.length}</h3></section>`:`<p>[clock] <b id="clock">${clock()}</b></p>`)+
@@ -336,6 +459,42 @@ const addFile=(k,g,sub,u,t)=>sheet('Add file link','<input id="flink" aria-label
 function draw(){A=[];if(page!='videos'){clearInterval(progressTimer);if(ytp?.pauseVideo)ytp.pauseVideo()}$('#app').innerHTML=ic(V[page]());
 $('nav').innerHTML=ic([['[home]','Home','home'],['[book]','Library','lib'],['[cap]','Exams','exam'],[YTI,'YouTube','videos'],['[chat]','Chat','chat'],['[users]','Community','community'],['[set]','More','more']].map(([i,n,p])=>btn(`<b>${i}</b>${n}`,p?()=>go(p):soon(n),page==p||(p=='lib'&&page=='lib9')?'cur':'')).join(''));
 if(page=='videos')mount();const q=$('#q');if(q)q.onchange=()=>{const v=q.value.trim().toLowerCase();if(v){const m=S.filter(s=>s.toLowerCase().includes(v));sheet('Search results',m.length?'':'Nothing found. Try a subject name.',m.map(s=>[s,sub(s)]))}}}
+document.addEventListener('input',e=>{
+ if(e.target.id=='ain')aiDraft=e.target.value;
+ if(e.target.id=='asrc')aiSetSource(e.target.value);
+});
+document.addEventListener('change',e=>{
+ if(e.target.id=='alang'){
+   aiLang=e.target.value;
+   save('aiLang',aiLang);
+ }
+ if(e.target.id=='afile'){
+   const file=e.target.files[0];
+   if(!file)return;
+   const reader=new FileReader();
+   if(/\.pdf$/i.test(file.name)){
+     if(file.size>5e6)return sheet('File too large','Choose a PDF under 5 MB.');
+     reader.onload=()=>{
+       aiPdf=reader.result.split(',')[1];
+       aiPdfName=file.name;
+       aiRedraw();
+     };
+     reader.readAsDataURL(file);
+   }else{
+     reader.onload=()=>{
+       aiSetSource(reader.result);
+       aiRedraw();
+     };
+     reader.readAsText(file);
+   }
+ }
+});
+document.addEventListener('keydown',e=>{
+ if(e.target.id=='ain'&&e.key=='Enter'){
+   e.preventDefault();
+   aiAsk();
+ }
+});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const f=A[b.dataset.a];if(dlg.contains(b))dlg.close();f();});
 draw();
 </script><script>if('serviceWorker' in navigator&&location.protocol=='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});</script></body></html>
